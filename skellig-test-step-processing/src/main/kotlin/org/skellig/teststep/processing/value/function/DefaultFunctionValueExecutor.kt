@@ -1,6 +1,6 @@
 package org.skellig.teststep.processing.value.function
 
-import org.skellig.teststep.processing.state.TestScenarioState
+import org.skellig.teststep.processing.state.TestScenarioScope
 import org.skellig.teststep.processing.util.debug
 import org.skellig.teststep.processing.util.logger
 import org.skellig.teststep.processing.value.function.collection.*
@@ -31,13 +31,15 @@ class DefaultFunctionValueExecutor private constructor(
     private val objectValueFunctionExecutor: FunctionValueExecutor,
 ) : FunctionValueExecutor {
 
-    override fun execute(name: String, value: Any?, args: Array<Any?>): Any? {
+    override fun execute(name: String, value: Any?, args: Array<Any?>): Any? = execute(name, value, args, null)
+
+    override fun execute(name: String, value: Any?, args: Array<Any?>, scope: TestScenarioScope?): Any? {
         val executor = if (functions.containsKey(name)) functions[name]
         else if (value != null) objectValueFunctionExecutor
         // if no function found, then try the custom one if registered.
         else customFunctionExecutor
 
-        return executor?.execute(name, value, args)
+        return executor?.execute(name, value, args, scope)
     }
 
     override fun getFunctionName(): String = ""
@@ -47,13 +49,8 @@ class DefaultFunctionValueExecutor private constructor(
         private val log = logger<Builder>()
 
         private val functions = mutableMapOf<String, FunctionValueExecutor>()
-        private var testScenarioState: TestScenarioState? = null
         private var classLoader: ClassLoader? = null
         private var classPaths: Collection<String>? = null
-        private var classInstanceRegistry: MutableMap<Class<*>, Any>? = null
-
-        fun withTestScenarioState(testScenarioState: TestScenarioState?) =
-            apply { this.testScenarioState = testScenarioState }
 
         /**
          * Sets the class loader to be used for some internal Skellig Functions.
@@ -80,21 +77,10 @@ class DefaultFunctionValueExecutor private constructor(
         }
 
         /**
-         * Sets the class instance registry to be used for registration of custom functions marked with @[Function].
-         * This registry keeps instances of classes instantiated earlier, so they can be reused elsewhere.
-         * An example of where such classes can be instantiated are Test Step definition classes which may have test step
-         * methods as well as methods marked as @[Function].
-         */
-        fun withClassInstanceRegistry(classInstanceRegistry: MutableMap<Class<*>, Any>) =
-            apply { this.classInstanceRegistry = classInstanceRegistry }
-
-        /**
          * Builds and returns an instance of the [DefaultFunctionValueExecutor] with all built-in Skellig Functions,
          * as well as all found custom functions in classes or registered through [FunctionsConfig][org.skellig.teststep.processing.value.config.FunctionsConfig].
          */
         fun build(): FunctionValueExecutor {
-            Objects.requireNonNull(testScenarioState, "Test Scenario State must be provided")
-
             this.withFunctionValueExecutor(JsonPathFunctionExecutor())
             this.withFunctionValueExecutor(JsonToMapTestStepFunctionExecutor())
             this.withFunctionValueExecutor(JsonToListTestStepFunctionExecutor())
@@ -133,7 +119,7 @@ class DefaultFunctionValueExecutor private constructor(
             this.withFunctionValueExecutor(SortFunctionExecutor())
             this.withFunctionValueExecutor(SumOfFunctionExecutor())
             this.withFunctionValueExecutor(IfFunctionExecutor())
-            this.withFunctionValueExecutor(GetFromStateFunctionExecutor(testScenarioState!!))
+            this.withFunctionValueExecutor(GetFromStateFunctionExecutor())
             this.withFunctionValueExecutor(RandomFunctionExecutor())
             this.withFunctionValueExecutor(IncrementFunctionExecutor())
             this.withFunctionValueExecutor(CurrentDateTimeFunctionExecutor())
@@ -153,7 +139,7 @@ class DefaultFunctionValueExecutor private constructor(
 
             return DefaultFunctionValueExecutor(
                 functions,
-                CustomFunctionExecutor(classPaths, classInstanceRegistry ?: mutableMapOf()),
+                CustomFunctionExecutor(classPaths),
                 FromObjectFunctionExecutor()
             )
         }

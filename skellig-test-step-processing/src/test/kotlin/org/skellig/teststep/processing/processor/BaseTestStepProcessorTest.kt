@@ -10,7 +10,12 @@ import org.skellig.teststep.processing.model.DefaultTestStep
 import org.skellig.teststep.processing.model.ScenarioStateUpdater
 import org.skellig.teststep.processing.model.TestStepExecutionType
 import org.skellig.teststep.processing.state.DefaultTestScenarioState
-import org.skellig.teststep.processing.state.TestScenarioState
+import org.skellig.teststep.processing.state.TestScenarioScope
+import org.skellig.teststep.processing.util.ScopeLogContext
+import org.skellig.teststep.processing.util.withCoroutineWorkersOfScope
+import org.apache.log4j.MDC
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.skellig.teststep.processing.value.ValueExpressionContextFactory
 import org.skellig.teststep.processing.value.function.DefaultFunctionValueExecutor
 import org.skellig.teststep.processing.value.property.DefaultPropertyExtractor
@@ -23,11 +28,12 @@ private const val DEFAULT_ASYNC_DELAY = 500L
 class BaseTestStepProcessorTest {
 
     private val testScenarioState = DefaultTestScenarioState()
+    private val scope = TestScenarioScope("test", testScenarioState)
 
     @Test
     fun testProcessAsync() {
-        val processor = AsyncBaseTestStepProcessorForTest(testScenarioState)
-        val testStep = DefaultTestStep.DefaultTestStepBuilder()
+        val processor = AsyncBaseTestStepProcessorForTest()
+        val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(scope)
             .withName("n1")
             .withExecution(TestStepExecutionType.ASYNC)
             .build()
@@ -45,9 +51,9 @@ class BaseTestStepProcessorTest {
 
     @Test
     fun testProcessAsyncWithStateUpdate() {
-        val processor = AsyncBaseTestStepProcessorForTest(testScenarioState)
+        val processor = AsyncBaseTestStepProcessorForTest()
         val scenarioStateUpdater = mock<ScenarioStateUpdater>()
-        val testStep = DefaultTestStep.DefaultTestStepBuilder()
+        val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(scope)
             .withName("n1")
             .withExecution(TestStepExecutionType.ASYNC)
             .withScenarioStateUpdater(listOf(scenarioStateUpdater))
@@ -65,9 +71,9 @@ class BaseTestStepProcessorTest {
 
     @Test
     fun `process async and close then verify it waits for the result with timeout`() {
-        val processor = AsyncBaseTestStepProcessorForTest(testScenarioState)
+        val processor = AsyncBaseTestStepProcessorForTest()
         val scenarioStateUpdater = mock<ScenarioStateUpdater>()
-        val testStep = DefaultTestStep.DefaultTestStepBuilder()
+        val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(scope)
             .withName("n1")
             .withExecution(TestStepExecutionType.ASYNC)
             .withScenarioStateUpdater(listOf(scenarioStateUpdater))
@@ -85,10 +91,9 @@ class BaseTestStepProcessorTest {
 
     @Nested
     inner class SyncTestProcessingTest {
-        private val processor = BaseTestStepProcessorForTest(testScenarioState)
+        private val processor = BaseTestStepProcessorForTest()
         private val valueExpressionContextFactory = ValueExpressionContextFactory(
             DefaultFunctionValueExecutor.Builder()
-                .withTestScenarioState(testScenarioState)
                 .withClassLoader(BaseTestStepProcessorTest::class.java.classLoader)
                 .build(),
             DefaultPropertyExtractor(null)
@@ -96,7 +101,7 @@ class BaseTestStepProcessorTest {
 
         @Test
         fun testProcess() {
-            val testStep = DefaultTestStep.DefaultTestStepBuilder()
+            val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(scope)
                 .withName("n1")
                 .withId("id1")
                 .build()
@@ -116,8 +121,8 @@ class BaseTestStepProcessorTest {
 
         @Test
         fun testProcessWithStateUpdate() {
-            val parameters = mapOf(Pair("amt", "100"))
-            val testStep = DefaultTestStep.DefaultTestStepBuilder()
+            val parameters = mapOf(Pair("amt", "100"), Pair(TestScenarioScope.PARAMETER_KEY, scope))
+            val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(scope)
                 .withName("n1")
                 .withScenarioStateUpdater(
                     listOf(
@@ -149,18 +154,72 @@ class BaseTestStepProcessorTest {
         }
     }
 
-    class BaseTestStepProcessorForTest(
-        testScenarioState: TestScenarioState,
-    ) : BaseTestStepProcessor<DefaultTestStep>(testScenarioState) {
+    @Nested
+    inner class ScopeInLogContextTest {
+
+        @Test
+        fun `async test step runs with the scope id in log context although its worker was created for another scope`() {
+            val scopeIds = mutableListOf<String?>()
+            val processor = object : BaseTestStepProcessor<DefaultTestStep>() {
+                override fun processTestStep(testStep: DefaultTestStep): Any {
+                    scopeIds.add(ScopeLogContext.currentScopeId())
+                    return DEFAULT_RESULT
+                }
+
+                override fun getTestStepClass(): Class<*> = DefaultTestStep::class.java
+            }
+            val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(TestScenarioScope("scope-1", testScenarioState))
+                .withName("n1")
+                .withExecution(TestStepExecutionType.ASYNC)
+                .build()
+            val finished = CountDownLatch(1)
+
+            // the only worker of the processor is created by a thread of another scope and inherits its log context
+            MDC.put(ScopeLogContext.KEY, "other-scope")
+            try {
+                processor.process(testStep).subscribe { _, _, _ -> finished.countDown() }
+            } finally {
+                MDC.remove(ScopeLogContext.KEY)
+            }
+            assertEquals(true, finished.await(10, TimeUnit.SECONDS))
+
+            assertEquals(listOf<String?>("scope-1"), scopeIds)
+        }
+
+        @Test
+        fun `tasks of test step run on shared workers with the scope id in log context`() {
+            val processor = object : BaseTestStepProcessor<DefaultTestStep>() {
+                override fun processTestStep(testStep: DefaultTestStep): Any =
+                    runTasksAsyncAndWait(
+                        mapOf<String, () -> String?>(
+                            "a" to { ScopeLogContext.currentScopeId() },
+                            "b" to { ScopeLogContext.currentScopeId() }
+                        ), testStep
+                    )
+
+                override fun getTestStepClass(): Class<*> = DefaultTestStep::class.java
+            }
+            val testStep = DefaultTestStep.DefaultTestStepBuilder().withScope(TestScenarioScope("scope-1", testScenarioState))
+                .withName("n1")
+                .build()
+
+            var result: Any? = null
+            withCoroutineWorkersOfScope("other-scope") {
+                processor.process(testStep).subscribe { _, r, _ -> result = r }
+            }
+
+            assertEquals(mapOf("a" to "scope-1", "b" to "scope-1"), result)
+        }
+    }
+
+    class BaseTestStepProcessorForTest : BaseTestStepProcessor<DefaultTestStep>() {
 
         override fun processTestStep(testStep: DefaultTestStep): Any = DEFAULT_RESULT
 
         override fun getTestStepClass(): Class<*> = DefaultTestStep::class.java
     }
 
-    class AsyncBaseTestStepProcessorForTest(
-        testScenarioState: TestScenarioState,
-    ) : BaseTestStepProcessor<DefaultTestStep>(testScenarioState) {
+    class AsyncBaseTestStepProcessorForTest : BaseTestStepProcessor<DefaultTestStep>() {
 
         override fun processTestStep(testStep: DefaultTestStep): Any {
             Thread.sleep(DEFAULT_ASYNC_DELAY)

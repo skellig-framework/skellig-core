@@ -157,10 +157,9 @@ class PerformanceTestStepProcessorTest {
         val state = DefaultTestScenarioState()
         val config = PerformanceTestStepProcessorConfig().config(
             TestStepProcessorConfigDetails(
-                state, ConfigFactory.load("performance-test.conf"), mock(),
+                ConfigFactory.load("performance-test.conf"), mock(),
                 ValueExpressionContextFactory(
                     DefaultFunctionValueExecutor.Builder()
-                        .withTestScenarioState(state)
                         .withClassLoader(this.javaClass.classLoader)
                         .build(), DefaultPropertyExtractor(null)
                 ), testStepProcessor, testStepFactory

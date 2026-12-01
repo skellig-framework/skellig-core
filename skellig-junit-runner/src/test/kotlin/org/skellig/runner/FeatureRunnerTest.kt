@@ -1,6 +1,8 @@
 package org.skellig.runner
 
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.jupiter.api.assertAll
 import org.junit.jupiter.api.assertThrows
 import org.junit.runner.notification.RunNotifier
@@ -19,21 +21,24 @@ import org.skellig.feature.hook.annotation.BeforeTestScenario
 import org.skellig.feature.metadata.TagsFilter
 import org.skellig.plugin.report.TestStepLogger
 import org.skellig.teststep.processing.processor.TestStepProcessor
+import org.skellig.teststep.processing.state.TestScenarioScope
 import org.skellig.teststep.processing.state.TestScenarioState
 import org.skellig.teststep.processing.util.PropertyFormatUtils
+import org.skellig.teststep.processing.util.ScopeLogContext
 import org.skellig.teststep.runner.TestStepRunner
 
 
 class FeatureRunnerTest {
 
     private val testScenarioState = mock<TestScenarioState>()
+    private val scope = TestScenarioScope("test", testScenarioState)
     private val feature = createFeature()
     private val hookRunner = mock<SkelligHookRunner>()
     private val testStepRunner = mock<TestStepRunner>()
     private val testStepLogger = mock<TestStepLogger>()
     private val eventDispatcher = mock<SkelligTestEventDispatcher>()
     private val featureRunner = FeatureRunner.create(
-        feature, testStepRunner, testScenarioState, testStepLogger, hookRunner, eventDispatcher, TagsFilter(emptySet(), emptySet())
+        feature, testStepRunner, testStepLogger, hookRunner, eventDispatcher, TagsFilter(emptySet(), emptySet()), scope
     )
 
     @Test
@@ -49,9 +54,25 @@ class FeatureRunnerTest {
     }
 
     @Test
+    fun testRunWhenScenariosHaveScopesOfTheirOwnThenOnlyTheirOwnStateIsCleanedAfterTheScenario() {
+        val scenarioState = mock<TestScenarioState>()
+        val scenarioScope = TestScenarioScope("scenario", scenarioState)
+        val featureRunner = FeatureRunner.create(
+            feature, testStepRunner, testStepLogger, hookRunner, eventDispatcher, TagsFilter(emptySet(), emptySet()), scope
+        ) { scenarioScope }
+
+        featureRunner.run(mock<RunNotifier>())
+
+        assertAll(
+            { verify(scenarioState).clean() },
+            { verify(testScenarioState, never()).clean() }
+        )
+    }
+
+    @Test
     fun testRunAndVerifyLogIsAttached() {
         val expectedLogRecords = listOf("log record 1")
-        whenever(testStepLogger.getLogsAndClean()).thenReturn(expectedLogRecords)
+        whenever(testStepLogger.getLogsAndClean(scope.id)).thenReturn(expectedLogRecords)
 
         featureRunner.run(mock<RunNotifier>())
 
@@ -64,10 +85,10 @@ class FeatureRunnerTest {
             val testStepRunResult = TestStepProcessor.TestStepRunResult(mock())
             testStepRunResult.notify(null, RuntimeException("Error"))
             testStepRunResult
-        }.whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap())
+        }.whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)
 
         val expectedLogRecords = listOf("log record 1")
-        whenever(testStepLogger.getLogsAndClean()).thenReturn(expectedLogRecords)
+        whenever(testStepLogger.getLogsAndClean(scope.id)).thenReturn(expectedLogRecords)
 
         featureRunner.run(mock<RunNotifier>())
 
@@ -80,13 +101,80 @@ class FeatureRunnerTest {
     }
 
     @Test
+    fun testRunAndVerifyOnlyLogOfTheScopeIsClearedBeforeAndTakenAfterTestStep() {
+        featureRunner.run(mock<RunNotifier>())
+
+        val orderVerifier = Mockito.inOrder(testStepLogger, testStepRunner)
+        orderVerifier.verify(testStepLogger).clear(scope.id)
+        orderVerifier.verify(testStepRunner).run(eq(feature.scenarios!![0].steps!![0].name), any(), eq(scope))
+        orderVerifier.verify(testStepLogger).getLogsAndClean(scope.id)
+        verify(testStepLogger, never()).clear()
+    }
+
+    @Test
+    fun testRunAndVerifyLogIsAttachedToHookReport() {
+        val expectedLogRecords = listOf("hook log record")
+        whenever(testStepLogger.getLogsAndClean(scope.id)).thenReturn(expectedLogRecords)
+        doAnswer {
+            it.getArgument<(String, Throwable?, Long) -> Unit>(3).invoke("beforeHook", null, 1)
+        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), eq(scope), argThat { true })
+        doAnswer {
+            it.getArgument<(String, Throwable?, Long) -> Unit>(3).invoke("beforeScenarioHook", null, 1)
+        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestScenario::class.java), eq(scope), argThat { true })
+
+        featureRunner.run(mock<RunNotifier>())
+
+        assertAll(
+            {
+                verify(eventDispatcher).dispatch(argThat { e ->
+                    e is HookFinishedEvent && e.methodName == "beforeHook" && e.logRecords == expectedLogRecords
+                })
+            },
+            {
+                verify(eventDispatcher).dispatch(argThat { e ->
+                    e is HookFinishedEvent && e.methodName == "beforeScenarioHook" && e.logRecords == expectedLogRecords
+                })
+            }
+        )
+    }
+
+    @Test
+    fun testRunAndVerifyScopeIsInLogContextOnlyWhileTestStepsRun() {
+        val scopeIdsWhileTestStepsRun = mutableListOf<String?>()
+        doAnswer {
+            scopeIdsWhileTestStepsRun.add(ScopeLogContext.currentScopeId())
+            TestStepProcessor.TestStepRunResult(mock())
+        }.whenever(testStepRunner).run(any(), any(), eq(scope))
+
+        featureRunner.run(mock<RunNotifier>())
+
+        assertEquals(listOf<String?>(scope.id, scope.id), scopeIdsWhileTestStepsRun)
+        assertNull(ScopeLogContext.currentScopeId())
+    }
+
+    @Test
+    fun testRunAndVerifyScopeIsInLogContextOnlyWhileHooksRun() {
+        val scopeIdsWhileHooksRun = mutableListOf<String?>()
+        doAnswer {
+            scopeIdsWhileHooksRun.add(ScopeLogContext.currentScopeId())
+            null
+        }.whenever(hookRunner).run(anyOrNull(), any(), eq(scope), any())
+
+        featureRunner.run(mock<RunNotifier>())
+
+        // before and after hooks of the feature and of its scenario
+        assertEquals(List<String?>(4) { scope.id }, scopeIdsWhileHooksRun)
+        assertNull(ScopeLogContext.currentScopeId())
+    }
+
+    @Test
     fun testRunAndVerifyReportHasAllData() {
         val expectedResponse = listOf(mapOf(Pair("a", "1010")))
         val testStep = mock<org.skellig.teststep.processing.model.TestStep>()
         whenever(testStep.getFullInfo()).thenReturn(mock())
 
         val testStepRunResult = TestStepProcessor.TestStepRunResult(testStep)
-        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap())).thenReturn(testStepRunResult)
+        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)).thenReturn(testStepRunResult)
 
         featureRunner.run(mock<RunNotifier>())
         testStepRunResult.notify(expectedResponse, null)
@@ -105,7 +193,7 @@ class FeatureRunnerTest {
     @Test
     fun testRunWhenTestStepFailsAndVerifyReportHasCorrectData() {
         val testStepRunResult = TestStepProcessor.TestStepRunResult(mock())
-        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap())).thenReturn(testStepRunResult)
+        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)).thenReturn(testStepRunResult)
 
         featureRunner.run(mock<RunNotifier>())
         assertThrows<RuntimeException> { testStepRunResult.notify(null, RuntimeException("Error")) }
@@ -119,7 +207,7 @@ class FeatureRunnerTest {
         doAnswer {
             testStepRunResult.notify(null, RuntimeException("Error"))
             testStepRunResult
-        }.whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap())
+        }.whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)
 
         val notifier = mock<RunNotifier>()
         featureRunner.run(notifier)
@@ -134,8 +222,8 @@ class FeatureRunnerTest {
         featureRunner.run(mock<RunNotifier>())
 
         val orderVerifier = Mockito.inOrder(hookRunner)
-        orderVerifier.verify(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), argThat { true })
-        orderVerifier.verify(hookRunner).run(eq(feature.tags), eq(AfterTestFeature::class.java), argThat { true })
+        orderVerifier.verify(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), eq(scope), argThat { true })
+        orderVerifier.verify(hookRunner).run(eq(feature.tags), eq(AfterTestFeature::class.java), eq(scope), argThat { true })
     }
 
     @Test
@@ -145,12 +233,12 @@ class FeatureRunnerTest {
         val expectedBeforeDuration: Long = 10
         val expectedAfterDuration: Long = 100
         doAnswer {
-            it.getArgument<(String, Throwable?, Long) -> Unit>(2).invoke(expectedBeforeMethodName, null, expectedBeforeDuration)
-        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), argThat { true })
+            it.getArgument<(String, Throwable?, Long) -> Unit>(3).invoke(expectedBeforeMethodName, null, expectedBeforeDuration)
+        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), eq(scope), argThat { true })
 
         doAnswer {
-            it.getArgument<(String, Throwable?, Long) -> Unit>(2).invoke(expectedAfterMethodName, null, expectedAfterDuration)
-        }.whenever(hookRunner).run(eq(feature.tags), eq(AfterTestFeature::class.java), argThat { true })
+            it.getArgument<(String, Throwable?, Long) -> Unit>(3).invoke(expectedAfterMethodName, null, expectedAfterDuration)
+        }.whenever(hookRunner).run(eq(feature.tags), eq(AfterTestFeature::class.java), eq(scope), argThat { true })
 
         featureRunner.run(mock<RunNotifier>())
 
@@ -176,8 +264,8 @@ class FeatureRunnerTest {
     @Test
     fun testRunWhenBeforeFeatureHookFailedThenVerifyFailureNotification() {
         doAnswer {
-            it.getArgument<(String, Throwable?, Long) -> Unit>(2).invoke("m1", RuntimeException("error"), 0)
-        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), argThat { true })
+            it.getArgument<(String, Throwable?, Long) -> Unit>(3).invoke("m1", RuntimeException("error"), 0)
+        }.whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestFeature::class.java), eq(scope), argThat { true })
 
         val notifier = mock<RunNotifier>()
         featureRunner.run(notifier)
@@ -192,7 +280,7 @@ class FeatureRunnerTest {
         featureRunner.run(notifier)
 
         doThrow(RuntimeException("scenario error"))
-            .whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestScenario::class.java), argThat { true })
+            .whenever(hookRunner).run(eq(feature.tags), eq(BeforeTestScenario::class.java), eq(scope), argThat { true })
 
         featureRunner.run(notifier)
 
@@ -203,17 +291,17 @@ class FeatureRunnerTest {
     fun testRunAndVerifyFeatureBeforeAndAfterTestStepsRun() {
         val feature = createFeatureWithBeforeAndAfterSteps()
         val featureRunner = FeatureRunner(
-            feature, testScenarioState, TagsFilter(emptySet(), emptySet()),
-            hookRunner, testStepRunner, mock<TestStepLogger>(), eventDispatcher
+            feature, TagsFilter(emptySet(), emptySet()),
+            hookRunner, testStepRunner, mock<TestStepLogger>(), eventDispatcher, scope
         )
         val result1 = mock<TestStepProcessor.TestStepRunResult>()
         val result2 = mock<TestStepProcessor.TestStepRunResult>()
         val result3 = mock<TestStepProcessor.TestStepRunResult>()
         val result4 = mock<TestStepProcessor.TestStepRunResult>()
-        whenever(testStepRunner.run(feature.beforeSteps!![0].name, emptyMap())).thenReturn(result1)
-        whenever(testStepRunner.run(feature.beforeSteps!![1].name, emptyMap())).thenReturn(result2)
-        whenever(testStepRunner.run(feature.afterSteps!![0].name, emptyMap())).thenReturn(result3)
-        whenever(testStepRunner.run(feature.afterSteps!![1].name, emptyMap())).thenReturn(result4)
+        whenever(testStepRunner.run(feature.beforeSteps!![0].name, emptyMap(), scope)).thenReturn(result1)
+        whenever(testStepRunner.run(feature.beforeSteps!![1].name, emptyMap(), scope)).thenReturn(result2)
+        whenever(testStepRunner.run(feature.afterSteps!![0].name, emptyMap(), scope)).thenReturn(result3)
+        whenever(testStepRunner.run(feature.afterSteps!![1].name, emptyMap(), scope)).thenReturn(result4)
 
         val notifier = mock<RunNotifier>()
         featureRunner.run(notifier)
@@ -240,18 +328,18 @@ class FeatureRunnerTest {
     fun testRunWhenBeforeStepFailsOnWaitingResult() {
         val feature = createFeatureWithBeforeAndAfterSteps()
         val featureRunner = FeatureRunner(
-            feature, testScenarioState, TagsFilter(emptySet(), emptySet()),
-            hookRunner, testStepRunner, mock<TestStepLogger>(), eventDispatcher
+            feature, TagsFilter(emptySet(), emptySet()),
+            hookRunner, testStepRunner, mock<TestStepLogger>(), eventDispatcher, scope
         )
 
         val result1 = mock<TestStepProcessor.TestStepRunResult>()
         val result2 = mock<TestStepProcessor.TestStepRunResult>()
         val result3 = mock<TestStepProcessor.TestStepRunResult>()
         val result4 = mock<TestStepProcessor.TestStepRunResult>()
-        whenever(testStepRunner.run(feature.beforeSteps!![0].name, emptyMap())).thenReturn(result1)
-        whenever(testStepRunner.run(feature.beforeSteps!![1].name, emptyMap())).thenReturn(result2)
-        whenever(testStepRunner.run(feature.afterSteps!![0].name, emptyMap())).thenReturn(result3)
-        whenever(testStepRunner.run(feature.afterSteps!![1].name, emptyMap())).thenReturn(result4)
+        whenever(testStepRunner.run(feature.beforeSteps!![0].name, emptyMap(), scope)).thenReturn(result1)
+        whenever(testStepRunner.run(feature.beforeSteps!![1].name, emptyMap(), scope)).thenReturn(result2)
+        whenever(testStepRunner.run(feature.afterSteps!![0].name, emptyMap(), scope)).thenReturn(result3)
+        whenever(testStepRunner.run(feature.afterSteps!![1].name, emptyMap(), scope)).thenReturn(result4)
 
         whenever(result1.awaitResult()).thenThrow(RuntimeException("internal error"))
         whenever(result4.awaitResult()).thenThrow(RuntimeException("internal error 2"))
@@ -274,7 +362,7 @@ class FeatureRunnerTest {
     @Test
     fun testRunWhenTestStepFailsOnWaitingResult() {
         val result1 = mock<TestStepProcessor.TestStepRunResult>()
-        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap())).thenReturn(result1)
+        whenever(testStepRunner.run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)).thenReturn(result1)
         whenever(result1.awaitResult()).thenThrow(RuntimeException("internal error"))
 
         val notifier = mock<RunNotifier>()
@@ -286,7 +374,7 @@ class FeatureRunnerTest {
     @Test
     fun testRunWhenTestStepFailsOnUserInterrupt() {
         doThrow(StoppedByUserException())
-            .whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap())
+            .whenever(testStepRunner).run(feature.scenarios!![0].steps!![0].name, emptyMap(), scope)
 
         org.junit.jupiter.api.assertThrows<StoppedByUserException> { featureRunner.run(mock<RunNotifier>()) }
     }
