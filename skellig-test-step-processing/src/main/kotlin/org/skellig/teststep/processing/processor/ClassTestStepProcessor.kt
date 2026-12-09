@@ -2,7 +2,9 @@ package org.skellig.teststep.processing.processor
 
 import org.skellig.teststep.processing.exception.TestStepProcessingException
 import org.skellig.teststep.processing.model.ClassTestStep
-import org.skellig.teststep.processing.state.TestScenarioState
+import org.skellig.teststep.processing.model.getScope
+import org.skellig.teststep.processing.state.ScopeParameters
+import org.skellig.teststep.processing.state.TestScenarioScope
 import org.skellig.teststep.processing.util.info
 import org.skellig.teststep.processing.util.logTestStepResult
 import org.skellig.teststep.processing.util.logger
@@ -14,7 +16,7 @@ import java.lang.reflect.Method
  *
  * @see org.skellig.teststep.runner.annotation.TestStep
  */
-internal class ClassTestStepProcessor(private val testScenarioState: TestScenarioState) : TestStepProcessor<ClassTestStep> {
+internal class ClassTestStepProcessor : TestStepProcessor<ClassTestStep> {
 
     private val log = logger<ClassTestStepProcessor>()
 
@@ -40,21 +42,23 @@ internal class ClassTestStepProcessor(private val testScenarioState: TestScenari
         testStepMethod: Method,
         methodParameters: Array<Any?>
     ): TestStepProcessor.TestStepRunResult {
+        val scope = testStep.getScope()
+        // each parallel group has its own instance of the class, and a group keeps it between its scenarios
+        val testStepDefInstance = scope.parallelGroup.instanceOf(testStep.testStepDefClass)
         val result = TestStepProcessor.TestStepRunResult(testStep)
-        val testStepDefInstance = testStep.testStepDefInstance
         var response: Any? = null
         var error: TestStepProcessingException? = null
 
         log.info(
             testStep,
-            "Invoke method '${testStepDefInstance.javaClass}:$testStepMethod'" +
+            "Invoke method '${testStep.testStepDefClass}:$testStepMethod'" +
                     if (log.isDebugEnabled) "(${getParametersAsString(methodParameters)})" else ""
         )
         try {
             response = testStepMethod.invoke(testStepDefInstance, *methodParameters)
-            testScenarioState.set(testStep.getId + TestStepProcessor.RESULT_SAVE_SUFFIX, response)
+            scope.state.set(testStep.getId + TestStepProcessor.RESULT_SAVE_SUFFIX, response)
         } catch (e: IllegalAccessException) {
-            error = TestStepProcessingException("Failed to access non-public method '${testStepDefInstance.javaClass.simpleName}:$testStepMethod'" +
+            error = TestStepProcessingException("Failed to access non-public method '${testStep.testStepDefClass.simpleName}:$testStepMethod'" +
                     " of test step '${testStep.name}'")
         } catch (e: InvocationTargetException) {
             var targetException: Throwable = e
@@ -75,22 +79,32 @@ internal class ClassTestStepProcessor(private val testScenarioState: TestScenari
         parameters: Map<String, Any?>?
     ): Array<Any?> {
         val testStepMethod = testStep.testStepMethod
-        val testStepNamePattern = testStep.testStepNamePattern
-        val matcher = testStepNamePattern.matcher(testStepName)
-        val methodParameters = arrayOfNulls<Any>(testStepMethod.parameterCount)
+        val parameterTypes = testStepMethod.parameterTypes
+        val matcher = testStep.testStepNamePattern.matcher(testStepName)
+        val methodParameters = arrayOfNulls<Any>(parameterTypes.size)
 
-        var index = 0
+        val regexGroups = mutableListOf<String?>()
         while (matcher.find()) {
             for (i in 1..matcher.groupCount()) {
-                methodParameters[index++] = matcher.group(i)
+                regexGroups.add(matcher.group(i))
             }
         }
-        // if method has parameters then add the parameters map at the end of the list.
-        if (testStepMethod.parameterCount > 0) {
-            val lastParamType = testStepMethod.parameterTypes[testStepMethod.parameterCount - 1]
-            if (lastParamType.isAssignableFrom(Map::class.java)) {
-                methodParameters[testStepMethod.parameterCount - 1] = parameters
+
+        // the state and the scope go to the parameters of exactly these types, the rest are filled by regex groups in order.
+        var nextRegexGroup = 0
+        var lastNonInjectedIndex = -1
+        parameterTypes.forEachIndexed { index, type ->
+            if (ScopeParameters.isInjected(type)) {
+                methodParameters[index] = ScopeParameters.valueFor(type, testStep.getScope())
+            } else {
+                lastNonInjectedIndex = index
+                if (nextRegexGroup < regexGroups.size) methodParameters[index] = regexGroups[nextRegexGroup++]
             }
+        }
+        // if the last of the other parameters can take the Map, then it gets the parameters of the test step.
+        if (lastNonInjectedIndex >= 0 && parameterTypes[lastNonInjectedIndex].isAssignableFrom(Map::class.java)) {
+            // the scope is not for the user code, which only sees the parameters of the test step
+            methodParameters[lastNonInjectedIndex] = parameters?.let { TestScenarioScope.removeFrom(it) }
         }
         return methodParameters
     }

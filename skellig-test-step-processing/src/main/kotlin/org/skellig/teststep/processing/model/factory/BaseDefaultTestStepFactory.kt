@@ -3,6 +3,7 @@ package org.skellig.teststep.processing.model.factory
 import org.skellig.teststep.processing.exception.TestStepCreationException
 import org.skellig.teststep.processing.model.DefaultTestStep
 import org.skellig.teststep.processing.model.TestStepExecutionType
+import org.skellig.teststep.processing.state.TestScenarioScope
 import org.skellig.teststep.processing.value.ValueExpressionContextFactory
 import org.skellig.teststep.reader.value.expression.MapValueExpression
 import org.skellig.teststep.reader.value.expression.ValueExpression
@@ -44,7 +45,6 @@ abstract class BaseDefaultTestStepFactory<T : DefaultTestStep>(
 
     private var validationDetailsFactory = ValidationNodeFactory(valueExpressionContextFactory)
     private var stateUpdaterFactory = StateUpdaterFactory(valueExpressionContextFactory)
-    private val testDataContext = valueExpressionContextFactory.create(emptyMap())
 
     override fun create(testStepName: String, rawTestStep: Map<ValueExpression, ValueExpression?>, parameters: Map<String, Any?>): T {
         val parentTestSteps = rawTestStep[PARENT_KEYWORD]
@@ -84,6 +84,7 @@ abstract class BaseDefaultTestStepFactory<T : DefaultTestStep>(
             .withDelay(getDelay(rawTestStep, additionalParameters))
             .withAttempts(getAttempts(rawTestStep, additionalParameters))
             .withScenarioStateUpdater(stateUpdaterFactory.create(rawTestStep, additionalParameters))
+            .withScope(TestScenarioScope.from(parameters))
             .build()
     }
 
@@ -178,7 +179,7 @@ abstract class BaseDefaultTestStepFactory<T : DefaultTestStep>(
 
     private fun convertTestData(value: ValueExpression?, defaultTestDataConverter: String?, parameters: Map<String, Any?>): Any? {
         val convertedValue = convertValue<Any?>(value, parameters)
-        return (defaultTestDataConverter?.let { testDataContext.onFunctionCall(it, null, arrayOf(convertedValue)) } ?: convertedValue)
+        return (defaultTestDataConverter?.let { valueExpressionContextFactory.create(parameters).onFunctionCall(it, null, arrayOf(convertedValue)) } ?: convertedValue)
     }
 
     /**
