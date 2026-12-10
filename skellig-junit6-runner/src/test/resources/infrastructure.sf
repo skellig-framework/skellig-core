@@ -1,0 +1,3 @@
+Feature: Infrastructure discovery
+Scenario: Run a probe
+    * Probe

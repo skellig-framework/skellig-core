@@ -1,0 +1,89 @@
+package org.skellig.runner.junit6
+
+import org.junit.platform.engine.EngineDiscoveryRequest
+import org.junit.platform.engine.EngineExecutionListener
+import org.junit.platform.engine.ExecutionRequest
+import org.junit.platform.engine.TestDescriptor
+import org.junit.platform.engine.TestEngine
+import org.junit.platform.engine.TestExecutionResult
+import org.junit.platform.engine.UniqueId
+import org.skellig.runner.junit6.SkelligDiscovery.RunnerDescriptor
+import org.skellig.runner.junit6.SkelligDiscovery.ScenarioDescriptor
+import org.skellig.teststep.processing.state.TestScenarioScope
+import org.skellig.teststep.runner.TestStepRunner
+
+/** Discovers annotated entry points and executes their Skellig scenarios. */
+class SkelligTestEngine : TestEngine {
+    override fun getId() = "skellig"
+
+    override fun discover(request: EngineDiscoveryRequest, uniqueId: UniqueId): TestDescriptor =
+        SkelligDiscovery().discover(request, uniqueId)
+
+    override fun execute(request: ExecutionRequest) {
+        val root = request.rootTestDescriptor
+        val listener = request.engineExecutionListener
+        listener.executionStarted(root)
+        root.children.forEach { executeRunner(it as RunnerDescriptor, listener) }
+        listener.executionFinished(root, TestExecutionResult.successful())
+    }
+
+    private fun executeRunner(runner: RunnerDescriptor, listener: EngineExecutionListener) {
+        listener.executionStarted(runner)
+        var outcome = TestExecutionResult.successful()
+        var initialized = false
+        try {
+            runner.options.context.java.getDeclaredConstructor().newInstance().use { context ->
+                val steps = context.initialize(
+                    runner.runnerClass.classLoader,
+                    runner.options.testSteps.toList(),
+                    runner.options.config.takeIf { it.isNotEmpty() }
+                )
+                initialized = true
+                for (feature in runner.children) {
+                    listener.executionStarted(feature)
+                    feature.children.forEach {
+                        executeScenario(it as ScenarioDescriptor, steps, context.getDefaultScope(), listener)
+                    }
+                    listener.executionFinished(feature, TestExecutionResult.successful())
+                }
+            }
+        } catch (failure: Throwable) {
+            outcome = TestExecutionResult.failed(failure)
+            if (!initialized) {
+                runner.children.forEach {
+                    listener.executionSkipped(it, "Skellig context initialization failed")
+                }
+            }
+        }
+        listener.executionFinished(runner, outcome)
+    }
+
+    private fun executeScenario(
+        descriptor: ScenarioDescriptor,
+        runner: TestStepRunner,
+        scope: TestScenarioScope,
+        listener: EngineExecutionListener
+    ) {
+        listener.executionStarted(descriptor)
+        var failure: Throwable? = null
+        try {
+            for (step in descriptor.scenario.steps.orEmpty()) {
+                val result = runner.run(step.name, step.parameters.orEmpty(), scope)
+                result.awaitResult()
+                // Synchronous results may already be complete; subscribe also delivers their failure.
+                result.subscribe { _, _, error -> if (error != null) throw error }
+            }
+        } catch (error: Throwable) {
+            failure = error
+        } finally {
+            try {
+                scope.state.clean()
+            } catch (cleanupError: Throwable) {
+                if (failure == null) failure = cleanupError
+                else failure.addSuppressed(cleanupError)
+            }
+        }
+        listener.executionFinished(descriptor,
+            failure?.let { TestExecutionResult.failed(it) } ?: TestExecutionResult.successful())
+    }
+}

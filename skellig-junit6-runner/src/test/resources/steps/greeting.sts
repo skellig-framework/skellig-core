@@ -1,0 +1,10 @@
+name("Save greeting") {
+    id = greeting
+    captureData = "Hello from JUnit 6"
+}
+
+name("Check greeting") {
+    assert {
+        get(greeting) = "Hello from JUnit 6"
+    }
+}

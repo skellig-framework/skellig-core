@@ -1,0 +1,4 @@
+Feature: Hello from Skellig
+Scenario: Remember a greeting
+    * Save greeting
+    * Check greeting
