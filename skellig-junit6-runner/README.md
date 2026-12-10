@@ -9,15 +9,6 @@ verification use Maven; Gradle integration was excluded from this ticket by requ
 
 ## Entry points
 
-Java (`src/test/java/example/FeatureTest.java`):
-
-```java
-import org.skellig.runner.junit6.SkelligTest;
-
-@SkelligTest(features = {"features/hello.sf"}, testSteps = {"steps"})
-public class FeatureTest {}
-```
-
 Kotlin (`src/test/kotlin/example/FeatureTest.kt`):
 
 ```kotlin
@@ -50,7 +41,7 @@ commons, launcher, and Jupiter API/engine at **6.1.3**, without changing the leg
 runner's dependency declarations. This follows the [JUnit Maven guidance](https://docs.junit.org/6.1.3/running-tests/build-support.html).
 
 Verified tools: **Oracle JDK 27**, **Maven 3.9.16**, **Kotlin 2.4.20**, and **Surefire 3.5.1**.
-The new Java module targets Java 17, but the existing parent compiles some dependencies
+The Kotlin module targets JVM 17, but the existing parent compiles some dependencies
 for Java 27; this checkout and the consumer were verified on JDK 27. A Java 17 runtime
 for the entire dependency graph and IntelliJ launch/rerun workflows have not been verified.
 
@@ -65,7 +56,7 @@ mvn -f skellig-junit6-runner/src/it/maven-consumer/pom.xml clean verify \
 
 The repository's Git versioning extension derives the installed version from the branch
 or tag, so use the evaluated version rather than the placeholder `0.0.0` in the source POM.
-The consumer runs one real scenario through each of the Java and Kotlin entry points
+The consumer runs one real scenario through each of the Kotlin entry points
 in `src/test/java/example`; both also run in the module’s normal test suite. Kotlin test
 compilation includes that directory. The consumer POM does not inherit the Skellig parent. The daemon flag allows compilation
 in environments where the Kotlin daemon directory is unavailable.
@@ -104,7 +95,7 @@ mvn -pl skellig-junit6-runner -am test -Dtest=SkelligEngineTest \
 ```
 
 Tests use the public Platform launcher with real features, DSL steps, annotated step methods,
-and custom runtime fixtures. They check discovery side effects, Java/Kotlin entry points,
+and custom runtime fixtures. They check discovery side effects, Kotlin entry points,
 stable distinct identities, default-scope state, execution events, fail-fast bodies,
 fresh contexts, and closure on failure. The processor/plugin construction probes run from
 user configuration during execution; they do not add engine plugin support in this ticket.

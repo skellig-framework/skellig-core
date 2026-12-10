@@ -59,17 +59,17 @@ class SkelligEngineTest {
     }
 
     @Test
-    fun `Java runners discover through class package and classpath selectors and execute DSL steps`() {
-        val javaRunner = Class.forName("org.skellig.junit6.fixtures.JavaRunner")
+    fun `Runners discover through class package and classpath selectors and execute DSL steps`() {
+        val runnerClass = Class.forName("org.skellig.junit6.fixtures.DiscoveryRunner")
         val launcher = LauncherFactory.create()
         val selections = listOf(
-            listOf(selectClass(javaRunner)),
+            listOf(selectClass(runnerClass)),
             listOf(selectPackage("org.skellig.junit6.fixtures")),
-            selectClasspathRoots(setOf(Path.of(javaRunner.protectionDomain.codeSource.location.toURI())))
+            selectClasspathRoots(setOf(Path.of(runnerClass.protectionDomain.codeSource.location.toURI())))
         )
         val identities = selections.map { selectors ->
             val selection = request().selectors(selectors).filters(includeEngines("skellig"),
-                includeClassNamePatterns("org\\.skellig\\.junit6\\.fixtures\\.JavaRunner")).build()
+                includeClassNamePatterns("org\\.skellig\\.junit6\\.fixtures\\.DiscoveryRunner")).build()
             val plan = launcher.discover(selection)
             val tests = plan.roots.flatMap { plan.getDescendants(it) }.filter { it.isTest }
             assertEquals(listOf("Duplicate name", "Duplicate name"), tests.map { it.displayName })

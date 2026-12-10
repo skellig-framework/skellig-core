@@ -10,7 +10,6 @@
     <description>Native JUnit Platform engine for Skellig scenarios</description>
     <properties>
         <junit-platform.version>${junit.version}</junit-platform.version>
-        <maven.compiler.release>17</maven.compiler.release>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -56,8 +55,6 @@
         </dependency>
     </dependencies>
     <build>
-        <sourceDirectory>src/main/java</sourceDirectory>
-        <testSourceDirectory>src/test/java</testSourceDirectory>
         <plugins>
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
