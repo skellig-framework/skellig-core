@@ -1,0 +1,7 @@
+Feature: DSL feature
+Scenario: Duplicate name
+    * Save value
+    * Check value
+Scenario: Duplicate name
+    * Save value
+    * Check value
