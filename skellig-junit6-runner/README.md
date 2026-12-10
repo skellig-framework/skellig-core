@@ -12,7 +12,7 @@ verification use Maven; Gradle integration was excluded from this ticket by requ
 Java (`src/test/java/example/FeatureTest.java`):
 
 ```java
-import org.skellig.junit6.SkelligTest;
+import org.skellig.runner.junit6.SkelligTest;
 
 @SkelligTest(features = {"features/hello.sf"}, testSteps = {"steps"})
 public class FeatureTest {}
@@ -21,7 +21,7 @@ public class FeatureTest {}
 Kotlin (`src/test/kotlin/example/FeatureTest.kt`):
 
 ```kotlin
-import org.skellig.junit6.SkelligTest
+import org.skellig.runner.junit6.SkelligTest
 
 @SkelligTest(features = ["features/hello.sf"], testSteps = ["steps"])
 class FeatureTest
@@ -31,7 +31,8 @@ Place resources under `src/test/resources`. Feature locations are filesystem-bac
 classpath files or directories; `.sf`, `.skellig`, and `.sfeature` are supported.
 Overlapping locations are deduplicated within a runner. Step locations use the existing
 runtime: classpath `.sts` files/directories or Java/Kotlin step-definition package names.
-See the [complete Maven consumer](src/it/maven-consumer/pom.xml) and its resources.
+See the [Maven consumer](src/it/maven-consumer/pom.xml), which reuses the entry-point
+tests in [src/test/java/example](src/test/java/example) and resources in `src/test/resources`.
 
 Use a class name matching Surefire's normal test naming patterns, such as `FeatureTest`.
 The engine also handles explicit Platform class, package, and classpath-root selectors.
@@ -64,8 +65,9 @@ mvn -f skellig-junit6-runner/src/it/maven-consumer/pom.xml clean verify \
 
 The repository's Git versioning extension derives the installed version from the branch
 or tag, so use the evaluated version rather than the placeholder `0.0.0` in the source POM.
-The standalone fixture runs one real scenario through each of its Java and Kotlin entry
-points. Its POM does not inherit the Skellig parent. The daemon flag allows compilation
+The consumer runs one real scenario through each of the Java and Kotlin entry points
+in `src/test/java/example`; both also run in the module’s normal test suite. Kotlin test
+compilation includes that directory. The consumer POM does not inherit the Skellig parent. The daemon flag allows compilation
 in environments where the Kotlin daemon directory is unavailable.
 
 ## Current behavior

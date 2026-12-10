@@ -1,5 +1,7 @@
 package org.skellig.junit6
 
+import org.skellig.runner.junit6.SkelligTest
+
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.platform.engine.TestExecutionResult

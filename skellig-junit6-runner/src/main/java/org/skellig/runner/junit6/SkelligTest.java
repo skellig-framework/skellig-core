@@ -1,4 +1,4 @@
-package org.skellig.junit6;
+package org.skellig.runner.junit6;
 
 import org.junit.platform.commons.annotation.Testable;
 import org.skellig.teststep.runner.context.SkelligTestContext;

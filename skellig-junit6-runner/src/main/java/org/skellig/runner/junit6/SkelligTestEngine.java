@@ -1,4 +1,4 @@
-package org.skellig.junit6;
+package org.skellig.runner.junit6;
 
 import org.junit.platform.engine.*;
 import org.skellig.teststep.runner.context.SkelligTestContext;
@@ -8,7 +8,7 @@ import kotlin.Unit;
 import java.util.Arrays;
 import java.util.Collections;
 
-import static org.skellig.junit6.SkelligDiscovery.*;
+import static org.skellig.runner.junit6.SkelligDiscovery.*;
 
 /** Discovers annotated entry points and executes their Skellig scenarios. */
 public final class SkelligTestEngine implements TestEngine {

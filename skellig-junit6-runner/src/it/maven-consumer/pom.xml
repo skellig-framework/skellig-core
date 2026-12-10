@@ -35,11 +35,25 @@
         </dependency>
     </dependencies>
     <build>
+        <!-- Reuse the entry-point tests from the module's normal test sources. -->
+        <testSourceDirectory>${project.basedir}/../../test/java</testSourceDirectory>
+        <testResources>
+            <testResource>
+                <directory>${project.basedir}/../../test/resources</directory>
+                <includes>
+                    <include>features/hello.sf</include>
+                    <include>steps/greeting.sts</include>
+                </includes>
+            </testResource>
+        </testResources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.15.0</version>
+                <configuration>
+                    <testIncludes><testInclude>example/**/*.java</testInclude></testIncludes>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
@@ -52,7 +66,7 @@
                         <goals><goal>test-compile</goal></goals>
                         <configuration>
                             <jvmTarget>17</jvmTarget>
-                            <sourceDirs><sourceDir>${project.basedir}/src/test/kotlin</sourceDir></sourceDirs>
+                            <sourceDirs><sourceDir>${project.basedir}/../../test/java/example</sourceDir></sourceDirs>
                         </configuration>
                     </execution>
                 </executions>
