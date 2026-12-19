@@ -9,21 +9,21 @@ verification use Maven; Gradle integration was excluded from this ticket by requ
 
 ## Entry points
 
-Kotlin (`src/test/kotlin/example/FeatureTest.kt`):
+Kotlin (`src/test/kotlin/org/skellig/junit6/examples/FeatureSkelligTest.kt`):
 
 ```kotlin
 import org.skellig.runner.junit6.SkelligTest
 
 @SkelligTest(features = ["features/hello.sf"], testSteps = ["steps"])
-class FeatureTest
+class FeatureSkelligTest
 ```
 
 Place resources under `src/test/resources`. Feature locations are filesystem-backed
 classpath files or directories; `.sf`, `.skellig`, and `.sfeature` are supported.
 Overlapping locations are deduplicated within a runner. Step locations use the existing
 runtime: classpath `.sts` files/directories or Java/Kotlin step-definition package names.
-See the [Maven consumer](src/it/maven-consumer/pom.xml), which reuses the entry-point
-tests in [src/test/java/example](src/test/java/example) and resources in `src/test/resources`.
+See the [Maven consumer](src/test/maven-consumer/pom.xml), which reuses the entry-point
+tests in [src/test/kotlin/org/skellig/junit6/examples](src/test/kotlin/org/skellig/junit6/examples) and resources in `src/test/resources`.
 
 Use a class name matching Surefire's normal test naming patterns, such as `FeatureTest`.
 The engine also handles explicit Platform class, package, and classpath-root selectors.
@@ -50,24 +50,25 @@ From the repository root:
 ```sh
 mvn -pl skellig-junit6-runner -am install -DskipTests -Dkotlin.compiler.daemon=false
 skellig_version=$(mvn -q help:evaluate -Dexpression=project.version -DforceStdout)
-mvn -f skellig-junit6-runner/src/it/maven-consumer/pom.xml clean verify \
+mvn -f skellig-junit6-runner/src/test/maven-consumer/pom.xml clean verify \
   -Dskellig.version="$skellig_version" -Dkotlin.compiler.daemon=false
 ```
 
 The repository's Git versioning extension derives the installed version from the branch
 or tag, so use the evaluated version rather than the placeholder `0.0.0` in the source POM.
 The consumer runs one real scenario through each of the Kotlin entry points
-in `src/test/java/example`; both also run in the module’s normal test suite. Kotlin test
-compilation includes that directory. The consumer POM does not inherit the Skellig parent. The daemon flag allows compilation
+in `src/test/kotlin/org/skellig/junit6/examples`; both also run in the module’s normal test suite.
+The consumer compiles only those examples and does not inherit the Skellig parent.
+The daemon flag allows compilation
 in environments where the Kotlin daemon directory is unavailable.
 
 ## Current behavior
 
-Discovery parses features and creates engine → runner → feature containers with scenario
-tests beneath them. Steps are not JUnit tests. Discovery initializes no context, processors,
+Discovery creates engine → runner → feature → scenario containers. Each scenario body
+step is a JUnit test. Discovery initializes no context, processors,
 or plugins and executes no hooks or steps. Source information points to runner classes and
-feature files. Unique IDs combine runner class, canonical resource URI, and scenario-execution
-position; duplicate names remain distinct and unchanged resources retain their IDs. The
+feature files. Unique IDs combine runner class, canonical resource URI, and scenario and step
+positions; duplicate names remain distinct and unchanged resources retain their IDs. The
 positional identity can be extended for example-row selection in the subsequent ticket.
 
 Execution creates one fresh `SkelligTestContext` per nonempty runner execution and uses its
@@ -90,7 +91,7 @@ concurrent runner classes and makes no guarantee about their shared resources.
 ## Tests
 
 ```sh
-mvn -pl skellig-junit6-runner -am test -Dtest=SkelligEngineTest \
+mvn -pl skellig-junit6-runner -am test '-Dtest=org/skellig/junit6/**/*Test' \
   -Dsurefire.failIfNoSpecifiedTests=false -Dkotlin.compiler.daemon=false
 ```
 
