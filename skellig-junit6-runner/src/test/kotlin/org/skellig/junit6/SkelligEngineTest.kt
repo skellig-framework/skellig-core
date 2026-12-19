@@ -36,7 +36,7 @@ class SkelligEngineTest {
         val summary = SummaryGeneratingListener()
         LauncherFactory.create().execute(request().selectors(selectClass(FailingCloseRunner::class.java))
             .filters(includeEngines("skellig")).build(), summary)
-        assertEquals(2, summary.summary.testsSucceededCount)
+        assertEquals(4, summary.summary.testsSucceededCount)
         assertEquals(1, summary.summary.containersFailedCount)
         assertEquals("closure failed", summary.summary.failures.single().exception.message)
     }
@@ -72,11 +72,11 @@ class SkelligEngineTest {
                 includeClassNamePatterns("org\\.skellig\\.junit6\\.fixtures\\.DiscoveryRunner")).build()
             val plan = launcher.discover(selection)
             val tests = plan.roots.flatMap { plan.getDescendants(it) }.filter { it.isTest }
-            assertEquals(listOf("Duplicate name", "Duplicate name"), tests.map { it.displayName })
-            assertEquals(2, tests.map { it.uniqueId }.distinct().size)
+            assertEquals(listOf("Save value", "Check value", "Save value", "Check value"), tests.map { it.displayName })
+            assertEquals(4, tests.map { it.uniqueId }.distinct().size)
             val summary = SummaryGeneratingListener()
             launcher.execute(plan, summary)
-            assertEquals(2, summary.summary.testsSucceededCount, summary.summary.failures.toString())
+            assertEquals(4, summary.summary.testsSucceededCount, summary.summary.failures.toString())
             assertEquals(0, summary.summary.totalFailureCount)
             tests.map { it.uniqueId }
         }
@@ -91,7 +91,7 @@ class SkelligEngineTest {
         LauncherFactory.create().execute(request().selectors(selectClass(InvalidConfigRunner::class.java))
             .filters(includeEngines("skellig")).build(), summary)
         assertEquals(0, summary.summary.testsStartedCount)
-        assertEquals(2, summary.summary.testsSkippedCount)
+        assertEquals(4, summary.summary.testsSkippedCount)
         assertEquals(1, summary.summary.containersFailedCount)
         val failure = summary.summary.failures.single().exception
         assertTrue(failure.message!!.contains("does not exist"))
@@ -118,8 +118,10 @@ class SkelligEngineTest {
                 }
             }
             launcher.execute(selection, summary, lifecycle)
-            assertEquals(2, summary.summary.testsStartedCount)
-            assertEquals(1, summary.summary.testsSucceededCount)
+            assertEquals(3, summary.summary.testsStartedCount)
+            assertEquals(2, summary.summary.testsSucceededCount)
+            assertEquals(1, summary.summary.testsSkippedCount)
+            assertEquals(1, summary.summary.containersFailedCount)
             assertEquals(1, summary.summary.testsFailedCount)
             val active = mutableSetOf<String>()
             val finished = mutableSetOf<String>()
@@ -133,9 +135,9 @@ class SkelligEngineTest {
                     assertTrue(finished.add(id.uniqueId), "Each descriptor finishes once")
                 }
             }
-            assertEquals(5, finished.size)
+            assertEquals(8, finished.size)
             assertTrue(active.isEmpty())
-            assertTrue(summary.summary.failures.single().exception.stackTraceToString().contains("deliberate failure"))
+            assertTrue(summary.summary.failures.all { it.exception.stackTraceToString().contains("deliberate failure") })
         }
         assertEquals(listOf("first", "second", "failure", "closed", "first", "second", "failure", "closed"), StepDefinitions.events)
         assertEquals(2, DiscoveryContext.instances.size)
@@ -155,7 +157,12 @@ class SkelligEngineTest {
         assertEquals("Basic feature", feature.displayName)
         assertTrue(listOf(engine, runner, feature).all { it.isContainer && !it.isTest })
         assertEquals(listOf("Passing scenario", "Failing scenario"), plan.getChildren(feature).map { it.displayName })
-        assertTrue(plan.getChildren(feature).all { it.isTest && plan.getChildren(it).isEmpty() })
+        val scenarios = plan.getChildren(feature)
+        assertTrue(scenarios.all { it.isContainer && !it.isTest })
+        assertEquals(listOf("Record first", "Record second", "Fail now", "Must not run"),
+            scenarios.flatMap { plan.getChildren(it) }.map { it.displayName })
+        assertTrue(scenarios.flatMap { plan.getChildren(it) }
+            .all { it.isTest && !it.isContainer && plan.getChildren(it).isEmpty() })
         assertFalse(DiscoveryContext.constructed)
     }
 }

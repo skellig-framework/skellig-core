@@ -1,4 +1,4 @@
-package example
+package org.skellig.junit6
 
 import org.skellig.runner.junit6.SkelligTest
 

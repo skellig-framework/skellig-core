@@ -7,8 +7,9 @@ import org.junit.platform.engine.TestDescriptor
 import org.junit.platform.engine.TestEngine
 import org.junit.platform.engine.TestExecutionResult
 import org.junit.platform.engine.UniqueId
-import org.skellig.runner.junit6.SkelligDiscovery.RunnerDescriptor
-import org.skellig.runner.junit6.SkelligDiscovery.ScenarioDescriptor
+import org.skellig.runner.junit6.descriptor.RunnerDescriptor
+import org.skellig.runner.junit6.descriptor.ScenarioDescriptor
+import org.skellig.runner.junit6.descriptor.TestStepDescriptor
 import org.skellig.teststep.processing.state.TestScenarioScope
 import org.skellig.teststep.runner.TestStepRunner
 
@@ -16,8 +17,10 @@ import org.skellig.teststep.runner.TestStepRunner
 class SkelligTestEngine : TestEngine {
     override fun getId() = "skellig"
 
+    private val skelligTestDiscovery = SkelligDiscovery()
+
     override fun discover(request: EngineDiscoveryRequest, uniqueId: UniqueId): TestDescriptor =
-        SkelligDiscovery().discover(request, uniqueId)
+        skelligTestDiscovery.discover(request, uniqueId)
 
     override fun execute(request: ExecutionRequest) {
         val root = request.rootTestDescriptor
@@ -67,11 +70,23 @@ class SkelligTestEngine : TestEngine {
         listener.executionStarted(descriptor)
         var failure: Throwable? = null
         try {
-            for (step in descriptor.scenario.steps.orEmpty()) {
-                val result = runner.run(step.name, step.parameters.orEmpty(), scope)
-                result.awaitResult()
-                // Synchronous results may already be complete; subscribe also delivers their failure.
-                result.subscribe { _, _, error -> if (error != null) throw error }
+            for (child in descriptor.children) {
+                if (failure != null) {
+                    listener.executionSkipped(child, "Previous test step failed")
+                    continue
+                }
+                val step = (child as TestStepDescriptor).step
+                listener.executionStarted(child)
+                try {
+                    val result = runner.run(step.name, step.parameters.orEmpty(), scope)
+                    result.awaitResult()
+                    // Synchronous results may already be complete; subscribe also delivers their failure.
+                    result.subscribe { _, _, error -> if (error != null) throw error }
+                    listener.executionFinished(child, TestExecutionResult.successful())
+                } catch (error: Throwable) {
+                    failure = error
+                    listener.executionFinished(child, TestExecutionResult.failed(error))
+                }
             }
         } catch (error: Throwable) {
             failure = error
