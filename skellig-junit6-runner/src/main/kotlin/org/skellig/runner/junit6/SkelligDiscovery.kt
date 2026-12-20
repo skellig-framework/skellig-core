@@ -62,14 +62,16 @@ internal class SkelligDiscovery {
             require(resource != null && resource.protocol == FILE) {
                 "Feature must exist on the filesystem classpath: $featureLocation"
             }
-            for (file in parser.featureFiles(Path.of(resource.toURI()).toFile())) {
+            // Parse one file at a time so directory errors identify the offending file.
+            for (file in Path.of(resource.toURI()).toFile().walk().filter { it.isFile }) {
                 val path = file.toPath().toRealPath()
-                if (!processedPaths.add(path)) continue
+                if (path in processedPaths) continue
                 val feature = try {
-                    parser.parseFile(file)
+                    parser.parse(file.path).singleOrNull() ?: continue
                 } catch (error: Exception) {
                     throw IllegalArgumentException("Failed to parse feature '$path': ${error.message}", error)
                 }
+                processedPaths.add(path)
                 addFeature(runner, feature, path, tags)
             }
         }
