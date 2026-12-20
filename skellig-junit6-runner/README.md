@@ -4,9 +4,6 @@
 It discovers annotated Java and Kotlin classes without test methods, inheritance,
 JUnit suite annotations, or `@RunWith`. The existing `skellig-junit-runner` stays available.
 
-This is the basic synchronous execution slice from ticket #147. Build and consumer
-verification use Maven; Gradle integration was excluded from this ticket by request.
-
 ## Entry points
 
 Kotlin (`src/test/kotlin/org/skellig/junit6/examples/FeatureSkelligTest.kt`):
@@ -20,14 +17,50 @@ class FeatureSkelligTest
 
 Place resources under `src/test/resources`. Feature locations are filesystem-backed
 classpath files or directories; `.sf`, `.skellig`, and `.sfeature` are supported.
-Overlapping locations are deduplicated within a runner. Step locations use the existing
-runtime: classpath `.sts` files/directories or Java/Kotlin step-definition package names.
+Directories are searched recursively. Overlapping paths to the same file count once per
+runner. Two runner classes can select the same file with different options. Features
+inside packaged JARs are unsupported. For `testSteps`, supply classpath `.sts` files,
+directories, Java/Kotlin step-definition package names, or a combination of these.
 See the [Maven consumer](src/test/maven-consumer/pom.xml), which reuses the entry-point
 tests in [src/test/kotlin/org/skellig/junit6/examples](src/test/kotlin/org/skellig/junit6/examples) and resources in `src/test/resources`.
 
 Use a class name matching Surefire's normal test naming patterns, such as `FeatureTest`.
 The engine also handles explicit Platform class, package, and classpath-root selectors.
 Runner classes are metadata entry points and are never instantiated.
+
+## Selection and runtime options
+
+```kotlin
+@SkelligTest(
+    features = ["features"],
+    testSteps = ["steps", "com.example.steps"],
+    includeTags = ["@Smoke", "@Fast"],
+    excludeTags = ["@Ignore", "@Slow"],
+    config = "config/\${env}.conf"
+)
+class SmokeTest
+```
+
+A scenario matches if it has any included tag or the include list is empty. Any
+excluded tag wins. Each row inherits feature and scenario tags plus the tags of its
+own Examples block. Defaults include all scenarios except those tagged `@Ignore`.
+An explicit exclusion list replaces that default. Filtered scenarios are absent
+from the JUnit plan.
+
+At discovery, `skellig.includeTags` and `skellig.excludeTags` JVM system properties
+each replace the corresponding annotation list. Comma-separated entries are trimmed
+and blanks discarded. For example, `-Dskellig.includeTags=@Smoke,@Api` selects either
+tag, and `-Dskellig.excludeTags=` clears exclusions, including `@Ignore`.
+
+At execution, `-Denv=ci` in this example selects the classpath resource `config/ci.conf`.
+A missing property contributes an empty string. A blank config path leaves the context
+without a config file. The standard context retains the existing HOCON loading and
+JVM system-property overrides. Set `context = MyContext::class` to supply a
+`SkelligTestContext` subclass with a public no-argument constructor.
+
+Missing feature locations and malformed files fail discovery. A valid selection with
+no matching scenarios yields zero tests, with no context construction or feature
+lifecycle work. The build tool controls whether zero tests fail the build.
 
 ## Maven dependencies
 
@@ -79,10 +112,7 @@ initialization failure. Initialization failure skips the runner's feature subtre
 failure fails the runner container without replacing already-reported scenario results.
 An initialization failure retains a closure failure as a suppressed exception.
 
-The annotation exposes `features`, `testSteps`, `config`, `context`, `includeTags`, and
-`excludeTags`. Basic locations, a literal config path, and a custom context class work now.
-Tag selection (including the declared `@Ignore` default), system-property overrides, and
-full option semantics belong to ticket 02. Feature/scenario setup and cleanup hooks,
+Feature/scenario setup and cleanup hooks,
 selective unique-ID reruns, full example-row behavior, asynchronous lifecycle guarantees,
 plugin/report integration, and parallel scheduling belong to later tickets. This slice
 executes scenario bodies only. It introduces no coordination or restrictions between

@@ -18,15 +18,13 @@ class DefaultFeatureParser : FeatureParser {
         private val FEATURE_FILE_EXTENSION = setOf("sf", "skellig", "sfeature")
     }
 
-    override fun parse(path: String?): List<Feature> {
-        return path?.let {
-            File(path).walk()
-                .filter { it.isFile }
-                .filter { FEATURE_FILE_EXTENSION.contains(it.extension) }
-                .map { parseFeature(it.inputStream(), it.path) }
-                .toList()
-        } ?: emptyList()
-    }
+    override fun parse(path: String?): List<Feature> =
+        path?.let { featureFiles(File(it)).map(::parseFile).toList() }.orEmpty()
+
+    fun featureFiles(root: File): Sequence<File> =
+        root.walk().filter { it.isFile && it.extension in FEATURE_FILE_EXTENSION }
+
+    fun parseFile(file: File): Feature = parseFeature(file.inputStream(), file.path)
 
     private fun parseFeature(content: InputStream, filePath: String): Feature {
         return content.use {
