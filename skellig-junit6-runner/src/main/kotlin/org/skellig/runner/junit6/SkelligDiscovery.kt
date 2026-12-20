@@ -65,14 +65,15 @@ internal class SkelligDiscovery {
             // Parse one file at a time so directory errors identify the offending file.
             for (file in Path.of(resource.toURI()).toFile().walk().filter { it.isFile }) {
                 val path = file.toPath().toRealPath()
-                if (path in processedPaths) continue
-                val feature = try {
-                    parser.parse(file.path).singleOrNull() ?: continue
-                } catch (error: Exception) {
-                    throw IllegalArgumentException("Failed to parse feature '$path': ${error.message}", error)
+                if (path !in processedPaths) {
+                    val feature = try {
+                        parser.parse(file.path).singleOrNull() ?: continue
+                    } catch (error: Exception) {
+                        throw IllegalArgumentException("Failed to parse feature '$path': ${error.message}", error)
+                    }
+                    processedPaths.add(path)
+                    addFeature(runner, feature, path, tags)
                 }
-                processedPaths.add(path)
-                addFeature(runner, feature, path, tags)
             }
         }
         return runner

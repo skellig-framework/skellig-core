@@ -32,6 +32,7 @@ class SelectionTest {
 
         val summary = SummaryGeneratingListener()
         launcher.execute(plan, summary)
+
         assertEquals(4, summary.summary.testsSucceededCount, summary.summary.failures.toString())
         assertEquals(0, summary.summary.testsSkippedCount)
         assertEquals(0, summary.summary.totalFailureCount)
@@ -58,20 +59,10 @@ class SelectionTest {
             assertTrue(plan.roots.all { plan.getChildren(it).isEmpty() })
             launcher.execute(plan, summary)
         }
+
         assertEquals(0, summary.summary.testsFoundCount)
         assertEquals(0, summary.summary.totalFailureCount)
         assertTrue(DiscoveryContext.instances.isEmpty())
-    }
-
-    private fun withProperties(vararg values: Pair<String, String>, test: () -> Unit) {
-        val previous = values.associate { (key, value) -> key to System.setProperty(key, value) }
-        try {
-            test()
-        } finally {
-            previous.forEach { (key, value) ->
-                if (value == null) System.clearProperty(key) else System.setProperty(key, value)
-            }
-        }
     }
 
     @Test
@@ -101,18 +92,32 @@ class SelectionTest {
         assertTrue(malformed.contains("broken.sf"), malformed)
         assertTrue(malformed.contains("line 2"), malformed)
     }
+
+    private fun withProperties(vararg values: Pair<String, String>, runner: () -> Unit) {
+        val previous = values.associate { (key, value) -> key to System.setProperty(key, value) }
+        runner()
+        previous.forEach { (key, value) ->
+            if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+        }
+    }
 }
 
-@SkelligTest(features = ["selection", "selection/tagged.sfeature"], testSteps = ["org.skellig.junit6.steps"],
-    includeTags = ["@Fast", "@Blue"])
+@SkelligTest(
+    features = ["selection", "selection/tagged.sfeature"], testSteps = ["org.skellig.junit6.steps"],
+    includeTags = ["@Fast", "@Blue"]
+)
 class FastRunner
 
-@SkelligTest(features = ["selection/tagged.sfeature"], testSteps = ["org.skellig.junit6.steps"],
-    includeTags = ["@Suite"], excludeTags = ["@Ignore", "@Blue"])
+@SkelligTest(
+    features = ["selection/tagged.sfeature"], testSteps = ["org.skellig.junit6.steps"],
+    includeTags = ["@Suite"], excludeTags = ["@Ignore", "@Blue"]
+)
 class SuiteRunner
 
-@SkelligTest(features = ["infrastructure.sf"], testSteps = ["infrastructure.sts"],
-    config = "\${selection.config}.conf", context = DiscoveryContext::class)
+@SkelligTest(
+    features = ["infrastructure.sf"], testSteps = ["infrastructure.sts"],
+    config = "\${selection.config}.conf", context = DiscoveryContext::class
+)
 class ConfigRunner
 
 @SkelligTest(features = ["missing.sf"], testSteps = [])
