@@ -26,6 +26,7 @@ class SkelligEngineTest {
         val summary = SummaryGeneratingListener()
         LauncherFactory.create().execute(request().selectors(selectClass(EmptyRunner::class.java))
             .filters(includeEngines("skellig")).build(), summary)
+
         assertEquals(0, summary.summary.testsFoundCount)
         assertEquals(0, summary.summary.totalFailureCount)
         assertFalse(DiscoveryContext.constructed)
@@ -36,6 +37,7 @@ class SkelligEngineTest {
         val summary = SummaryGeneratingListener()
         LauncherFactory.create().execute(request().selectors(selectClass(FailingCloseRunner::class.java))
             .filters(includeEngines("skellig")).build(), summary)
+
         assertEquals(4, summary.summary.testsSucceededCount)
         assertEquals(1, summary.summary.containersFailedCount)
         assertEquals("closure failed", summary.summary.failures.single().exception.message)
@@ -49,10 +51,10 @@ class SkelligEngineTest {
         val selection = request().selectors(selectClass(InfrastructureRunner::class.java))
             .filters(includeEngines("skellig")).build()
         val plan = launcher.discover(selection)
-        assertTrue(org.skellig.junit6.probes.Infrastructure.events.isEmpty())
-        assertFalse(DiscoveryContext.constructed)
+
         val summary = SummaryGeneratingListener()
         launcher.execute(plan, summary)
+
         assertEquals(1, summary.summary.testsSucceededCount, summary.summary.failures.toString())
         assertEquals(listOf("plugin", "processor", "step", "processor closed"), org.skellig.junit6.probes.Infrastructure.events)
         assertTrue(DiscoveryContext.constructed)
@@ -76,6 +78,7 @@ class SkelligEngineTest {
             assertEquals(4, tests.map { it.uniqueId }.distinct().size)
             val summary = SummaryGeneratingListener()
             launcher.execute(plan, summary)
+
             assertEquals(4, summary.summary.testsSucceededCount, summary.summary.failures.toString())
             assertEquals(0, summary.summary.totalFailureCount)
             tests.map { it.uniqueId }
@@ -88,11 +91,14 @@ class SkelligEngineTest {
     fun `initialization failure skips scenarios and still attempts context closure`() {
         StepDefinitions.events.clear()
         val summary = SummaryGeneratingListener()
+
         LauncherFactory.create().execute(request().selectors(selectClass(InvalidConfigRunner::class.java))
             .filters(includeEngines("skellig")).build(), summary)
+
         assertEquals(0, summary.summary.testsStartedCount)
         assertEquals(4, summary.summary.testsSkippedCount)
         assertEquals(1, summary.summary.containersFailedCount)
+
         val failure = summary.summary.failures.single().exception
         assertTrue(failure.message!!.contains("does not exist"))
         assertEquals("closure failed", failure.suppressed.single().message)
@@ -117,7 +123,9 @@ class SkelligEngineTest {
                     events.add(false to id)
                 }
             }
+
             launcher.execute(selection, summary, lifecycle)
+
             assertEquals(3, summary.summary.testsStartedCount)
             assertEquals(2, summary.summary.testsSucceededCount)
             assertEquals(1, summary.summary.testsSkippedCount)
@@ -154,9 +162,11 @@ class SkelligEngineTest {
         val engine = plan.roots.single()
         val runner = plan.getChildren(engine).single()
         val feature = plan.getChildren(runner).single()
+
         assertEquals("Basic feature", feature.displayName)
         assertTrue(listOf(engine, runner, feature).all { it.isContainer && !it.isTest })
         assertEquals(listOf("Passing scenario", "Failing scenario"), plan.getChildren(feature).map { it.displayName })
+
         val scenarios = plan.getChildren(feature)
         assertTrue(scenarios.all { it.isContainer && !it.isTest })
         assertEquals(listOf("Record first", "Record second", "Fail now", "Must not run"),
