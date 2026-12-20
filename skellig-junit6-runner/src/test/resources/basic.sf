@@ -1,0 +1,9 @@
+Feature: Basic feature
+
+Scenario: Passing scenario
+    * Record first
+    * Record second
+
+Scenario: Failing scenario
+    * Fail now
+    * Must not run

@@ -13,6 +13,7 @@
     <modules>
         <module>skellig-feature</module>
         <module>skellig-junit-runner</module>
+        <module>skellig-junit6-runner</module>
         <module>skellig-test-step-processing</module>
         <module>skellig-test-step-reader</module>
         <module>skellig-test-step-reader-sts</module>

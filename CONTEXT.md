@@ -39,6 +39,7 @@ All test step factories must use `convertValue` when reading each property or va
 
 ## Glossary
 
+- **Test execution:** JUnit 4 or JUnit 6 executors of Skellig Tests (aka Skellig Feature)
 - **Feature / scenario:** A named group of tests / one sequence of steps. Example tables supply scenario data; `<parameter>` placeholders substitute it into step names and parameters.
 - **Test step:** `org.skellig.feature.TestStep` is a scenario's step reference (name, path, parameters); `org.skellig.teststep.processing.model.TestStep` is an executable step model.
 - **STS / raw step:** A `.sts` definition identifies a reusable step by name pattern. The reader represents its properties as `ValueExpression` objects before runtime evaluation.

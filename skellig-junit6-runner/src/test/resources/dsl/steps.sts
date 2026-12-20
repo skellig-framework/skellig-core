@@ -1,0 +1,9 @@
+name("Save value") {
+    id = saved
+    captureData = "hello"
+}
+name("Check value") {
+    assert {
+        get(saved) = "hello"
+    }
+}
