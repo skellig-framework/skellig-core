@@ -40,7 +40,7 @@ class SkelligTestEngine : TestEngine {
                 val steps = context.initialize(
                     runner.runnerClass.classLoader,
                     runner.options.testSteps.toList(),
-                    runner.options.config.takeIf { it.isNotEmpty() }
+                    resolveConfigPath(runner.options.config)
                 )
                 initialized = true
                 for (feature in runner.children) {
@@ -60,6 +60,12 @@ class SkelligTestEngine : TestEngine {
             }
         }
         listener.executionFinished(runner, outcome)
+    }
+
+    private fun resolveConfigPath(path: String): String? {
+        val key = path.substringAfter("\${", "").substringBefore("}")
+        val resolved = if (key.isEmpty()) path else path.replace("\${$key}", System.getProperty(key, ""))
+        return resolved.takeIf { it.isNotBlank() }
     }
 
     private fun executeScenario(

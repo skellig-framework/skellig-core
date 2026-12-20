@@ -1,0 +1,22 @@
+@Suite
+Feature: Selection
+
+@Fast
+Scenario: Quick
+    * Record first
+
+@Fast @Ignore
+Scenario: Ignored
+    * Fail now
+
+Scenario: Row <name>
+    * Record first
+    @Blue
+    Examples:
+        | name |
+        | blue |
+
+    @Red
+    Examples:
+        | name |
+        | red |

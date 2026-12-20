@@ -9,11 +9,12 @@ import org.junit.platform.engine.discovery.ClassSelector
 import org.junit.platform.engine.discovery.ClasspathRootSelector
 import org.junit.platform.engine.discovery.PackageSelector
 import org.junit.platform.engine.support.descriptor.EngineDescriptor
+import org.skellig.feature.Feature
+import org.skellig.feature.metadata.TagsFilter
 import org.skellig.feature.parser.DefaultFeatureParser
 import org.skellig.runner.junit6.descriptor.FeatureDescriptor
 import org.skellig.runner.junit6.descriptor.RunnerDescriptor
 import org.skellig.runner.junit6.descriptor.ScenarioDescriptor
-import java.net.URL
 import java.nio.file.Path
 import java.util.function.Predicate
 
@@ -42,47 +43,55 @@ internal class SkelligDiscovery {
             classes.addAll(ReflectionSupport.findAllClassesInClasspathRoot(it.classpathRoot, annotated, included))
         }
         classes.filter { annotated.test(it) }.sortedBy { it.name }
-            .forEach { engine.addChild(discoverRunner(it, id)) }
+            .map { discoverRunner(it, id) }
+            .filter { it.children.isNotEmpty() }
+            .forEach(engine::addChild)
         return engine
     }
 
     private fun discoverRunner(type: Class<*>, engineId: UniqueId): RunnerDescriptor {
         val runner = RunnerDescriptor(engineId.append(RUNNER, type.name), type)
         val parser = DefaultFeatureParser()
+        val tags = TagsFilter(
+            readTags("skellig.includeTags", runner.options.includeTags),
+            readTags("skellig.excludeTags", runner.options.excludeTags)
+        )
         val processedPaths = mutableSetOf<Path>()
         for (featureLocation in runner.options.features) {
             val resource = type.classLoader.getResource(featureLocation)
             require(resource != null && resource.protocol == FILE) {
                 "Feature must exist on the filesystem classpath: $featureLocation"
             }
-            addFeature(parser, resource, processedPaths, runner)
+            // Parse one file at a time so directory errors identify the offending file.
+            for (file in Path.of(resource.toURI()).toFile().walk().filter { it.isFile }) {
+                val path = file.toPath().toRealPath()
+                if (path !in processedPaths) {
+                    val feature = try {
+                        parser.parse(file.path).singleOrNull() ?: continue
+                    } catch (error: Exception) {
+                        throw IllegalArgumentException("Failed to parse feature '$path': ${error.message}", error)
+                    }
+                    processedPaths.add(path)
+                    addFeature(runner, feature, path, tags)
+                }
+            }
         }
         return runner
     }
 
-    private fun addFeature(
-        parser: DefaultFeatureParser,
-        resource: URL,
-        resources: MutableSet<Path>,
-        runner: RunnerDescriptor
-    ) {
-        for (feature in parser.parse(Path.of(resource.toURI()).toString())) {
-            val path = Path.of(feature.filePath).toRealPath()
-            if (resources.add(path)) {
-                val descriptor = FeatureDescriptor(
-                    runner.uniqueId.append(FEATURE, path.toUri().toString()), feature, path
-                )
-                // The parser returns scenario executions in source order (including expanded rows).
-                // This positional segment avoids collisions between duplicate display names.
-                feature.scenarios.orEmpty().forEachIndexed { index, scenario ->
-                    descriptor.addChild(
-                        ScenarioDescriptor(
-                            descriptor.uniqueId.append(SCENARIO, index.toString()), scenario, path
-                        )
-                    )
-                }
-                runner.addChild(descriptor)
+    private fun readTags(property: String, defaults: Array<String>): Set<String> =
+        System.getProperty(property)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+            ?: defaults.toSet()
+
+    private fun addFeature(runner: RunnerDescriptor, feature: Feature, path: Path, tags: TagsFilter) {
+        val descriptor = FeatureDescriptor(runner.uniqueId.append(FEATURE, path.toUri().toString()), feature, path)
+        // Keep source positions stable when filtering scenarios and expanded example rows.
+        feature.scenarios.orEmpty().forEachIndexed { index, scenario ->
+            if (tags.checkTagsAreIncluded(scenario.tags)) {
+                val id = descriptor.uniqueId.append(SCENARIO, index.toString())
+                descriptor.addChild(ScenarioDescriptor(id, scenario, path))
             }
         }
+        if (descriptor.children.isNotEmpty()) runner.addChild(descriptor)
     }
 }

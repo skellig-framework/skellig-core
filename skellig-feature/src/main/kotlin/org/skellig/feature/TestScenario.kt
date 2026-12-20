@@ -76,14 +76,14 @@ open class TestScenario protected constructor(
         fun build(): List<TestScenario> {
 
             return data?.flatMapIndexed { i, dataTable ->
-                tags = if (dataTable.first != null) dataTable.first!!.union(tags ?: emptySet()) else tags
+                val rowTags = dataTable.first?.union(tags.orEmpty()) ?: tags
                 dataTable.second!!.mapIndexed { j, dataRow ->
                     val testScenarioName = ParametersUtils.replaceParametersIfFound(name!!, dataRow)
                     val path = "$parent:$testScenarioName:$i:$j"
                     val (beforeTestSteps, afterTestSteps) = buildBeforeAndAfterTestSteps(path)
                     TestScenario(
                         path, testScenarioName,
-                        getTestStepsWithAppliedTestData(dataRow, path), tags, beforeTestSteps, afterTestSteps
+                        getTestStepsWithAppliedTestData(dataRow, path), rowTags, beforeTestSteps, afterTestSteps
                     )
                 }.toList()
             }?.toList() ?: run {
